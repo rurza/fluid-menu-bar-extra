@@ -106,6 +106,11 @@ public final class FluidMenuBarExtra {
         statusItem.dismissIfVisible()
     }
 
+    /// Whether the popover is on screen and not on its way out.
+    public var isPopoverVisible: Bool {
+        statusItem.isWindowVisible
+    }
+
     private func setUpObserving() {
         task = Task { @MainActor [weak self] in
             for await _ in NotificationCenter.default.notifications(named: .fluidMenuBarExtraToggle) {

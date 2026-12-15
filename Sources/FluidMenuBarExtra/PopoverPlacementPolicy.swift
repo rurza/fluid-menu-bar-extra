@@ -23,6 +23,16 @@ public enum PopoverPlacementPolicy {
         frame.width > 0 && frame.height > 0 && frame.origin.y > 0
     }
 
+    /// The status item frame to anchor to, or `nil` when the item is hidden.
+    ///
+    /// A host can open the popover from a keyboard shortcut while its status item is hidden.
+    /// The hidden item's button window still reports a frame, and anchoring to it strands the
+    /// popover wherever that frame happens to be; `nil` sends it to the menu bar's trailing
+    /// edge instead.
+    public static func anchorFrame(_ frame: CGRect?, statusItemVisible: Bool) -> CGRect? {
+        statusItemVisible ? frame : nil
+    }
+
     /// The top-left point the popover window should be moved to.
     ///
     /// - Parameters:

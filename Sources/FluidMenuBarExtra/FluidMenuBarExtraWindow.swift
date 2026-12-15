@@ -14,11 +14,17 @@ protocol PopoverWindowRecovery: AnyObject {
     func recoverIfDegenerate()
 }
 
+/// Internal protocol for switching the popover between following the active Space and
+/// showing on every Space, without generic type constraints.
+protocol PopoverSpaceBehavior: AnyObject {
+    func setJoinsAllSpaces(_ joinsAllSpaces: Bool)
+}
+
 /// A custom window configured to behave as closely to an `NSMenu` as possible.
 ///
 /// `FluidMenuBarExtraWindow` listens for changes to the size of its content and
 /// automatically adjusts its frame to match.
-final class FluidMenuBarExtraWindow<Content: View>: NSWindow, PopoverWindowRecovery {
+final class FluidMenuBarExtraWindow<Content: View>: NSWindow, PopoverWindowRecovery, PopoverSpaceBehavior {
     private let content: () -> Content
 
     /// The minimum acceptable height for the popover window (absolute floor).
@@ -215,6 +221,22 @@ final class FluidMenuBarExtraWindow<Content: View>: NSWindow, PopoverWindowRecov
     // Allow borderless window to become key so SwiftUI controls render in active state
     override var canBecomeKey: Bool {
         true
+    }
+
+    // MARK: - PopoverSpaceBehavior
+
+    /// `.moveToActiveSpace` and `.canJoinAllSpaces` are mutually exclusive, so one replaces
+    /// the other.
+    func setJoinsAllSpaces(_ joinsAllSpaces: Bool) {
+        var behavior = collectionBehavior
+        if joinsAllSpaces {
+            behavior.remove(.moveToActiveSpace)
+            behavior.insert(.canJoinAllSpaces)
+        } else {
+            behavior.remove(.canJoinAllSpaces)
+            behavior.insert(.moveToActiveSpace)
+        }
+        collectionBehavior = behavior
     }
 
     // MARK: - PopoverWindowRecovery

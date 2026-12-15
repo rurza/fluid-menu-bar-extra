@@ -28,6 +28,24 @@ public final class FluidMenuBarExtraStatusItem: NSObject {
     /// stays true for the whole 0.3s fade, so it cannot serve as the re-entrancy guard.
     private var isDismissing = false
 
+    /// Keeps the popover open, on top, until the host closes it.
+    ///
+    /// While true, clicks outside the popover — in other apps or in this app's other windows —
+    /// and switching Spaces no longer dismiss it. It closes only through `toggleWindow()` (a
+    /// click on the status item) or `dismissIfVisible()`. The window also joins every Space,
+    /// so it stays in view as the user moves between them.
+    public var staysOpen = false {
+        didSet {
+            guard staysOpen != oldValue else { return }
+            (window as? PopoverSpaceBehavior)?.setJoinsAllSpaces(staysOpen)
+        }
+    }
+
+    /// Whether the popover is on screen and not on its way out.
+    public var isWindowVisible: Bool {
+        window.isVisible && !isDismissing
+    }
+
     private init(window: NSWindow) {
         self.window = window
 
@@ -82,7 +100,8 @@ public final class FluidMenuBarExtraStatusItem: NSObject {
             // Verified on macOS 26 for clicking a menu item, clicking the popover, and clicking
             // another of our windows while a menu is up — all three produce zero local-monitor
             // events, so an open submenu can never dismiss the popover out from under itself.
-            if event.window !== self.window {
+            if event.window !== self.window,
+               PopoverDismissalPolicy.shouldDismiss(for: .clickInOtherAppWindow, staysOpen: self.staysOpen) {
                 self.dismissWindow()
             }
             return event
@@ -94,6 +113,7 @@ public final class FluidMenuBarExtraStatusItem: NSObject {
             if event.window == self.window {
                 return
             }
+            guard PopoverDismissalPolicy.shouldDismiss(for: .clickInOtherApp, staysOpen: self.staysOpen) else { return }
             self.dismissWindow()
         }
 
@@ -195,7 +215,10 @@ public final class FluidMenuBarExtraStatusItem: NSObject {
         // then one with a negative `origin.y` — and anchoring to either strands the popover off
         // screen. The policy falls back to the menu bar's trailing edge in that case.
         let topLeft = PopoverPlacementPolicy.popoverTopLeft(
-            statusItemFrame: statusItemWindow?.frame,
+            statusItemFrame: PopoverPlacementPolicy.anchorFrame(
+                statusItemWindow?.frame,
+                statusItemVisible: statusItem.isVisible
+            ),
             popoverWidth: window.frame.width,
             screenVisibleFrame: screen.visibleFrame,
             borderSize: Metrics.windowBorderSize
@@ -206,7 +229,8 @@ public final class FluidMenuBarExtraStatusItem: NSObject {
 
     @objc
     func spaceDidChange(_: Notification) {
-        if window.isVisible {
+        if window.isVisible,
+           PopoverDismissalPolicy.shouldDismiss(for: .activeSpaceChanged, staysOpen: staysOpen) {
             dismissWindow()
         }
     }
