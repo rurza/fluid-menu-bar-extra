@@ -34,8 +34,9 @@ final class FluidMenuBarExtraWindow<Content: View>: NSWindow, PopoverWindowRecov
     /// Tracks the last accepted content size for diagnostic purposes.
     private var lastAcceptedSize: CGSize
 
-    /// The pending frame to apply during coalescing.
-    private var pendingFrame: CGRect?
+    /// Coalesces reported sizes and tracks where the window is heading, so the window always
+    /// ends at the last size SwiftUI reported.
+    private var resizeQueue = PopoverResizeQueue()
 
     /// Flag indicating whether a resize dispatch is pending.
     private var hasPendingResize = false
@@ -145,23 +146,14 @@ final class FluidMenuBarExtraWindow<Content: View>: NSWindow, PopoverWindowRecov
         // Update last accepted size for diagnostics
         lastAcceptedSize = size
 
-        // Compute next frame
-        var nextFrame = frame
-        let previousContentSize = contentRect(forFrameRect: frame).size
-
-        let deltaX = size.width - previousContentSize.width
-        let deltaY = size.height - previousContentSize.height
-
-        nextFrame.origin.y -= deltaY
-        nextFrame.size.width += deltaX
-        nextFrame.size.height += deltaY
-
-        // (b) Same-tick coalescing - store the latest target and dispatch once
-        guard frame != nextFrame else {
+        // (b) Same-tick coalescing - queue the latest target and dispatch once. The report is
+        // compared against where the window is heading (queued or in-flight target), not its
+        // current frame: a report that returns to the current size must replace a queued or
+        // in-flight intermediate size instead of being dropped.
+        let reportedFrameSize = frameRect(forContentRect: CGRect(origin: .zero, size: size)).size
+        guard resizeQueue.report(reportedFrameSize, currentSize: frame.size) else {
             return
         }
-
-        pendingFrame = nextFrame
 
         guard !hasPendingResize else {
             return
@@ -172,16 +164,16 @@ final class FluidMenuBarExtraWindow<Content: View>: NSWindow, PopoverWindowRecov
             guard let self else { return }
             self.hasPendingResize = false
 
-            if let pending = self.pendingFrame {
-                self.pendingFrame = nil
+            if let pendingSize = self.resizeQueue.takeQueuedSize() {
+                let pending = CGRect(origin: .zero, size: pendingSize)
 
-                // `pending` was computed from the frame as it stood when SwiftUI reported the new
-                // content size — a runloop turn ago. On the open path `setWindowPosition()` runs
-                // in exactly that gap, so applying `pending`'s origin verbatim silently undoes the
-                // move: the popover is positioned correctly and then dragged back to wherever it
-                // happened to be sitting, which on the first open after launch is off screen.
-                // Only the size is still meaningful; re-derive the origin from where the window
-                // actually is now, keeping its top-left anchored.
+                // SwiftUI reported the new content size a runloop turn ago. On the open path
+                // `setWindowPosition()` runs in exactly that gap, so an origin taken from the frame
+                // as it stood then would silently undo the move: the popover is positioned
+                // correctly and then dragged back to wherever it happened to be sitting, which on
+                // the first open after launch is off screen. Only the size is still meaningful;
+                // derive the origin from where the window actually is now, keeping its top-left
+                // anchored.
                 var targetFrame = PopoverPlacementPolicy.rebase(pendingFrame: pending, onto: self.frame)
 
                 // A resize keeps the left edge, so a window positioned while it was narrower than
@@ -190,11 +182,14 @@ final class FluidMenuBarExtraWindow<Content: View>: NSWindow, PopoverWindowRecov
                     targetFrame = PopoverPlacementPolicy.clampHorizontally(targetFrame, to: visibleFrame)
                 }
 
-                guard targetFrame != self.frame else { return }
+                // Skip only when the window is already there and no animation is heading
+                // elsewhere; an in-flight animation toward another size must be redirected.
+                guard self.resizeQueue.shouldIssue(targetFrame, current: self.frame) else { return }
 
                 // Off screen there is nothing to animate, and an in-flight animation is precisely
                 // what outlives `setWindowPosition()` and overrides it. Land it synchronously.
                 guard self.isVisible else {
+                    self.resizeQueue.didIssue(targetFrame, animated: false)
                     self.setFrame(targetFrame, display: false)
                     return
                 }
@@ -209,10 +204,14 @@ final class FluidMenuBarExtraWindow<Content: View>: NSWindow, PopoverWindowRecov
                 //
                 // The animator proxy runs the same duration and ease-in-ease-out curve off the
                 // run loop, so it looks identical without blocking.
+                self.resizeQueue.didIssue(targetFrame, animated: true)
+                let token = self.resizeQueue.issueToken
                 NSAnimationContext.runAnimationGroup { context in
                     context.duration = self.animationResizeTime(targetFrame)
                     context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
                     self.animator().setFrame(targetFrame, display: true)
+                } completionHandler: { [weak self] in
+                    self?.resizeQueue.animationDidFinish(token: token)
                 }
             }
         }
