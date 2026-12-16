@@ -20,11 +20,17 @@ protocol PopoverSpaceBehavior: AnyObject {
     func setJoinsAllSpaces(_ joinsAllSpaces: Bool)
 }
 
+/// Internal protocol for setting how the popover window animates to a new content size,
+/// without generic type constraints.
+protocol PopoverResizeAnimating: AnyObject {
+    var resizeAnimation: PopoverResizeAnimation { get set }
+}
+
 /// A custom window configured to behave as closely to an `NSMenu` as possible.
 ///
 /// `FluidMenuBarExtraWindow` listens for changes to the size of its content and
 /// automatically adjusts its frame to match.
-final class FluidMenuBarExtraWindow<Content: View>: NSWindow, PopoverWindowRecovery, PopoverSpaceBehavior {
+final class FluidMenuBarExtraWindow<Content: View>: NSWindow, PopoverWindowRecovery, PopoverSpaceBehavior, PopoverResizeAnimating {
     private let content: () -> Content
 
     /// The minimum acceptable height for the popover window (absolute floor).
@@ -37,6 +43,9 @@ final class FluidMenuBarExtraWindow<Content: View>: NSWindow, PopoverWindowRecov
     /// Coalesces reported sizes and tracks where the window is heading, so the window always
     /// ends at the last size SwiftUI reported.
     private var resizeQueue = PopoverResizeQueue()
+
+    /// How the window animates to a new content size (see `PopoverResizeAnimation`).
+    var resizeAnimation: PopoverResizeAnimation = .system
 
     /// Flag indicating whether a resize dispatch is pending.
     private var hasPendingResize = false
@@ -202,13 +211,16 @@ final class FluidMenuBarExtraWindow<Content: View>: NSWindow, PopoverWindowRecov
                 // toggle that changed a section, an AppKit switch knob mid-travel, motion artwork
                 // playing in the popover, any concurrent SwiftUI transition.
                 //
-                // The animator proxy runs the same duration and ease-in-ease-out curve off the
-                // run loop, so it looks identical without blocking.
+                // The animator proxy runs off the run loop, so it does not block. Its duration and
+                // curve are the host's (`resizeAnimation`): the content animates its own change
+                // at the same moment, and the two move as one only on the same curve.
                 self.resizeQueue.didIssue(targetFrame, animated: true)
                 let token = self.resizeQueue.issueToken
                 NSAnimationContext.runAnimationGroup { context in
-                    context.duration = self.animationResizeTime(targetFrame)
-                    context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                    let animation = self.resizeAnimation
+                    context.duration = animation.duration(systemDuration: self.animationResizeTime(targetFrame))
+                    let points = animation.controlPoints
+                    context.timingFunction = CAMediaTimingFunction(controlPoints: points.0, points.1, points.2, points.3)
                     self.animator().setFrame(targetFrame, display: true)
                 } completionHandler: { [weak self] in
                     self?.resizeQueue.animationDidFinish(token: token)

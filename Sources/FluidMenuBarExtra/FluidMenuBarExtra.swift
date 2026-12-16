@@ -106,6 +106,14 @@ public final class FluidMenuBarExtra {
         statusItem.dismissIfVisible()
     }
 
+    /// How the popover window animates to a new content size. Give it the duration and curve
+    /// the content animates its own size changes with, so the window and the content move as
+    /// one. `.system` (the default) keeps AppKit's distance-based resize time.
+    public var resizeAnimation: PopoverResizeAnimation {
+        get { statusItem.resizeAnimating?.resizeAnimation ?? .system }
+        set { statusItem.resizeAnimating?.resizeAnimation = newValue }
+    }
+
     /// Whether the popover is on screen and not on its way out.
     public var isPopoverVisible: Bool {
         statusItem.isWindowVisible

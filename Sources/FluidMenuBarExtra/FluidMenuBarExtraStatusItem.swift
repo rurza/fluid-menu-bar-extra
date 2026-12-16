@@ -42,6 +42,11 @@ public final class FluidMenuBarExtraStatusItem: NSObject {
     }
 
     /// Whether the popover is on screen and not on its way out.
+    /// The window's resize animation, for `FluidMenuBarExtra.resizeAnimation`.
+    var resizeAnimating: PopoverResizeAnimating? {
+        window as? PopoverResizeAnimating
+    }
+
     public var isWindowVisible: Bool {
         window.isVisible && !isDismissing
     }
